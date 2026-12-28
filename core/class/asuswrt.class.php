@@ -73,7 +73,7 @@ class asuswrt extends eqLogic {
       return 'error connecting';
     }
     if (!ssh2_auth_password($connection,config::byKey('user', 'asuswrt'),config::byKey('password', 'asuswrt'))){
-      log::add('sshcommander', 'error', 'Authentification SSH KO');
+      log::add('asuswrt', 'error', 'Authentification SSH KO');
       return 'error connecting';
     }
   
@@ -82,11 +82,16 @@ class asuswrt extends eqLogic {
     $value = stream_get_contents($stream);
     fclose($stream);
     $eqlogic=asuswrt::byLogicalId('router', 'asuswrt');
-    $eqlogic->checkAndUpdateCmd('firmwareUpdate', $value);
+    if (is_object($eqlogic)) {
+      $eqlogic->checkAndUpdateCmd('firmwareUpdate', $value);
+    }
   }
 
   public static function scanDevices() {
     $result = asuswrt::scan();
+    if (!is_array($result)) {
+      return;
+    }
     foreach ($result as $asuswrt) {
       if ((!isset($asuswrt['mac'])) || ($asuswrt['mac'] == '') || ($asuswrt['mac'] == '<incomplete>')) {
         continue;
@@ -146,6 +151,9 @@ class asuswrt extends eqLogic {
 
 public static function scanRouteur() {
   $result = asuswrt::speed();
+  if (!is_array($result)) {
+    return;
+  }
   $eqlogic=asuswrt::byLogicalId('router', 'asuswrt');
   if (!is_object($eqlogic)) {
     $eqlogic = new asuswrt();
@@ -159,11 +167,11 @@ public static function scanRouteur() {
   $eqlogic->loadCmdFromConf('router');
   $cmd = cmd::byEqLogicIdAndLogicalId($eqlogic->getId(),'txtotal');
   $past = $cmd->execCmd();
-  $speed = round(($result['txtotal'] - $past)/60000000,2);
+  $speed = round((floatval($result['txtotal']) - floatval($past))/60000000,2);
   $eqlogic->checkAndUpdateCmd('txspeed', $speed);
   $cmd = cmd::byEqLogicIdAndLogicalId($eqlogic->getId(),'rxtotal');
   $past = $cmd->execCmd();
-  $speed = round(($result['rxtotal'] - $past)/60000000,2);
+  $speed = round((floatval($result['rxtotal']) - floatval($past))/60000000,2);
   $eqlogic->checkAndUpdateCmd('rxspeed', $speed);
   foreach ($result as $logicalid => $value) {
     if ($logicalid == "ethernet") {
@@ -201,6 +209,7 @@ public static function scan() {
   $result = array();
   $wifi = array();
   $blocked = array();
+  $asus_mac = '';
   foreach (eqLogic::byType('asuswrt') as $asuswrt) {
     if ($asuswrt->getLogicalId('id') == 'router') {
       continue;
@@ -266,9 +275,12 @@ public static function scan() {
   $line = stream_get_contents($stream);
   fclose($stream);
   $array = json_decode($line,true);
+  if (!is_array($array)) {
+    $array = array();
+  }
   //log::add('asuswrt', 'debug', 'cientlist ' . print_r($array, true));
 
-  foreach ($array[$asus_mac]['wired_mac'] as $id => $elt) {
+  foreach ((isset($array[$asus_mac]['wired_mac']) ? $array[$asus_mac]['wired_mac'] : array()) as $id => $elt) {
     $result[$id]['mac'] = $id;
     $result[$id]['ip'] = $elt['ip'];
     $result[$id]['rssi'] = 0;
@@ -278,7 +290,7 @@ public static function scan() {
     $result[$id]['ap'] = $asus_mac;
   }
 
-  foreach ($array[$asus_mac]['2G'] as $id => $elt) {
+  foreach ((isset($array[$asus_mac]['2G']) ? $array[$asus_mac]['2G'] : array()) as $id => $elt) {
     $result[$id]['mac'] = $id;
     $result[$id]['ip'] = $elt['ip'];
     $result[$id]['rssi'] = $elt['rssi'];
@@ -288,7 +300,7 @@ public static function scan() {
     $result[$id]['ap'] = $asus_mac;
   }
 
-  foreach ($array[$asus_mac]['5G'] as $id => $elt) {
+  foreach ((isset($array[$asus_mac]['5G']) ? $array[$asus_mac]['5G'] : array()) as $id => $elt) {
     $result[$id]['mac'] = $id;
     $result[$id]['ip'] = $elt['ip'];
     $result[$id]['rssi'] = $elt['rssi'];
@@ -301,7 +313,7 @@ public static function scan() {
   unset($array[$asus_mac]);
 
   foreach ($array as $aimesh_mac => $elts) {
-    foreach ($elts['2G'] as $id => $elt) {
+    foreach ((isset($elts['2G']) ? $elts['2G'] : array()) as $id => $elt) {
       log::add('asuswrt', 'debug', '2G ' . print_r($elt, true));
       $result[$id]['mac'] = $id;
       $result[$id]['ip'] = $elt['ip'];
@@ -312,7 +324,7 @@ public static function scan() {
       $result[$id]['ap'] = $aimesh_mac;
     }
 
-    foreach ($elts['5G'] as $id => $elt) {
+    foreach ((isset($elts['5G']) ? $elts['5G'] : array()) as $id => $elt) {
       log::add('asuswrt', 'debug', '5G ' . print_r($elt, true));
       $result[$id]['mac'] = $id;
       $result[$id]['ip'] = $elt['ip'];
@@ -591,7 +603,7 @@ public static function speed() {
     return 'error connecting';
   }
   if (!ssh2_auth_password($connection,config::byKey('user', 'asuswrt'),config::byKey('password', 'asuswrt'))){
-    log::add('sshcommander', 'error', 'Authentification SSH KO');
+    log::add('asuswrt', 'error', 'Authentification SSH KO');
     return 'error connecting';
   }
 
@@ -685,7 +697,7 @@ public static function speed() {
   $ping0 = stream_get_contents($stream);
   log::add('asuswrt', 'debug', 'Ping Google ' . $ping0);
   $ping = explode(' = ', $ping0);
-  $ping2 = explode('/', $ping[1]);
+  $ping2 = explode('/', isset($ping[1]) ? $ping[1] : '');
   $result['ping_google'] = floatval($ping2[0]);
   log::add('asuswrt', 'debug', 'Ping Google ' . $result['ping_google']);
   fclose($stream);
@@ -693,7 +705,7 @@ public static function speed() {
   $stream = ssh2_exec($connection, "ping -c1 -W1 8.8.8.8 | tail -1");
   stream_set_blocking($stream, true);
   $ping = explode(' = ', stream_get_contents($stream));
-  $ping2 = explode('/', $ping[1]);
+  $ping2 = explode('/', isset($ping[1]) ? $ping[1] : '');
   $result['ping_dns'] = floatval($ping2[0]);
   fclose($stream);
 
@@ -784,7 +796,7 @@ public function manageWifi($_enable = true, $_wifi = '0') {
     return 'error connecting';
   }
   if (!ssh2_auth_password($connection,config::byKey('user', 'asuswrt'),config::byKey('password', 'asuswrt'))){
-    log::add('sshcommander', 'error', 'Authentification SSH KO');
+    log::add('asuswrt', 'error', 'Authentification SSH KO');
     return 'error connecting';
   }
   //active wifi5, wifi24 c'est wl0, couper c'est 0, statut : nvram get wl1_radio
@@ -828,10 +840,10 @@ public function sendAsus($_cmd = '') {
     return 'error connecting';
   }
   if (!ssh2_auth_password($connection,config::byKey('user', 'asuswrt'),config::byKey('password', 'asuswrt'))){
-    log::add('sshcommander', 'error', 'Authentification SSH KO');
+    log::add('asuswrt', 'error', 'Authentification SSH KO');
     return 'error connecting';
   }
-  log::add('asuswrt', 'error', 'Send : ' . $_cmd);
+  log::add('asuswrt', 'debug', 'Send : ' . $_cmd);
   $stream = ssh2_exec($connection, $_cmd);
 
   $closesession = ssh2_exec($connection, 'exit');
